@@ -1,0 +1,123 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design tokens.
+ *
+ * Everything is expressed as space-separated RGB channels so Tailwind's
+ * `<alpha-value>` syntax works, and so an operator's brand colour can be
+ * injected at runtime from `organization.branding` without a rebuild.
+ */
+:root {
+  --brand-50: 236 250 252;
+  --brand-100: 207 242 246;
+  --brand-200: 165 228 237;
+  --brand-300: 110 206 222;
+  --brand-400: 55 175 197;
+  --brand-500: 21 141 164;
+  --brand-600: 13 125 143;
+  --brand-700: 16 98 114;
+  --brand-800: 20 80 93;
+  --brand-900: 20 67 78;
+
+  --surface: 255 255 255;
+  --surface-raised: 255 255 255;
+  --surface-sunken: 247 248 250;
+  --line: 229 232 237;
+  --line-strong: 209 214 222;
+
+  --ink: 20 26 33;
+  --ink-muted: 84 95 109;
+  --ink-subtle: 129 140 155;
+
+  --positive: 22 138 90;
+  --caution: 181 118 12;
+  --critical: 199 47 47;
+  --info: 43 108 196;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --surface: 17 20 24;
+  --surface-raised: 24 28 34;
+  --surface-sunken: 12 14 17;
+  --line: 41 47 56;
+  --line-strong: 60 68 80;
+
+  --ink: 236 239 243;
+  --ink-muted: 158 168 181;
+  --ink-subtle: 116 127 141;
+
+  --positive: 61 184 126;
+  --caution: 224 163 56;
+  --critical: 242 106 106;
+  --info: 108 165 246;
+
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-line;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-surface-sunken text-ink antialiased;
+    font-family: var(--font-sans);
+    /* Respect the iOS home indicator and notch on the mobile shell. */
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Only show focus rings for keyboard users. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-surface;
+  }
+
+  /* Tabular figures everywhere money and counts appear. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* Scroll containers that must not leak horizontal scroll to the page. */
+  .scroll-x {
+    @apply overflow-x-auto overscroll-x-contain;
+    scrollbar-width: thin;
+  }
+
+  .scroll-x::-webkit-scrollbar {
+    height: 8px;
+  }
+
+  .scroll-x::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-line-strong;
+  }
+
+  /* Hides the scrollbar on horizontal chip rails without disabling scrolling. */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

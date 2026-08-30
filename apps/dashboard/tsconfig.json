@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "allowJs": true,
+    "baseUrl": ".",
+    "plugins": [{ "name": "next" }],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@peek/core": ["../../packages/core/src/index.ts"],
+      "@peek/core/*": ["../../packages/core/src/*"],
+      "@peek/data": ["../../packages/data/src/index.ts"],
+      "@peek/data/*": ["../../packages/data/src/*"],
+      "@peek/ui": ["../../packages/ui/src/index.ts"],
+      "@peek/ui/*": ["../../packages/ui/src/*"]
+    }
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "peek-replica",
+  "private": true,
+  "version": "9.0.0",
+  "description": "Modular replica of the Peek Pro operator dashboard for rental & activity companies",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@peek/dashboard",
+    "build": "npm run build --workspace=@peek/dashboard",
+    "start": "npm run start --workspace=@peek/dashboard",
+    "lint": "npm run lint --workspace=@peek/dashboard",
+    "typecheck": "tsc -b --pretty packages/core packages/data packages/ui && npm run typecheck --workspace=@peek/dashboard",
+    "test": "tsx --test packages/core/test/*.test.ts",
+    "test:watch": "tsx --test --watch packages/core/test/*.test.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "tsx": "^4.19.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

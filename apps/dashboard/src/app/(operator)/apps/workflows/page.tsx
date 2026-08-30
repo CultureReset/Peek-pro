@@ -1,5 +1,5 @@
 import { ArrowRight, Clock, GitBranch, Webhook, Zap } from 'lucide-react';
-import { formatRelative } from '@peek/core';
+import { formatRelative, hasPermission } from '@peek/core';
 import { getRepository } from '@peek/data';
 import {
   Badge,
@@ -12,6 +12,8 @@ import {
   StatGrid,
 } from '@peek/ui';
 import { ModuleChrome } from '@/components/common/module-chrome';
+import { WorkflowBuilderButton } from '@/components/apps/workflow-builder';
+import { getSession } from '@/lib/session';
 import { count, humanize, percent } from '@/lib/format';
 
 export const metadata = { title: 'Workflows' };
@@ -38,9 +40,21 @@ const NODE_TONES = {
  * any installed app. Rendering the node chain inline makes the shape obvious
  * without opening an editor.
  */
-export default function WorkflowsPage() {
+export default async function WorkflowsPage() {
   const repo = getRepository();
   const now = new Date().toISOString();
+  const session = await getSession();
+  const canEdit = hasPermission(session.permissions, 'apps:edit');
+
+  // Config pickers need real vocabularies — a workflow that points at a
+  // template id nobody can select is how a builder produces a broken graph.
+  const builderOptions = {
+    templates: repo.data.messageTemplates.map((t) => ({ value: t.id, label: t.name })),
+    agents: repo.data.agents.map((a) => ({ value: a.id, label: a.name })),
+    products: repo.data.products.map((p) => ({ value: p.id, label: p.name })),
+    promoCodes: repo.data.promoCodes.map((p) => ({ value: p.id, label: p.code })),
+    locations: repo.data.locations.map((l) => ({ value: l.id, label: l.name })),
+  };
 
   const workflows = repo.data.workflows;
   const active = workflows.filter((w) => w.status === 'active');
@@ -52,6 +66,9 @@ export default function WorkflowsPage() {
       <PageHeader
         title="Workflows"
         description="Trigger, filter, act — across every installed app, with no code."
+        actions={
+          canEdit ? <WorkflowBuilderButton options={builderOptions} canEdit /> : undefined
+        }
       />
       <ModuleChrome
         moduleKey="apps"
@@ -98,6 +115,11 @@ export default function WorkflowsPage() {
                       >
                         {humanize(workflow.status)}
                       </Badge>
+                      <WorkflowBuilderButton
+                        existing={workflow}
+                        options={builderOptions}
+                        canEdit={canEdit}
+                      />
                     </div>
                   }
                 />

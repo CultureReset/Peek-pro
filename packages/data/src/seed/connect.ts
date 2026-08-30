@@ -407,12 +407,14 @@ export function seedConnect(
       nodes: [
         { id: 'n1', kind: 'action', app: 'peek', operation: 'find_bookings', label: 'Find unsigned waivers', config: { withinHours: 18 }, position: { x: 0, y: 0 } },
         { id: 'n2', kind: 'action', app: 'whatsapp', operation: 'send_template', label: 'WhatsApp nudge', config: { templateId: 'mtp_0004' }, position: { x: 240, y: 0 } },
-        { id: 'n3', kind: 'condition', app: 'peek', operation: 'compare', label: 'Delivered?', config: {}, position: { x: 480, y: 0 } },
+        { id: 'n3', kind: 'condition', app: 'peek', operation: 'compare', label: 'Delivered?', config: { field: 'delivered', op: 'eq', value: true }, position: { x: 480, y: 0 } },
         { id: 'n4', kind: 'action', app: 'twilio', operation: 'send_sms', label: 'SMS fallback', config: {}, position: { x: 720, y: 60 } },
+        { id: 'n5', kind: 'action', app: 'peek', operation: 'tag_customer', label: 'Tag as nudged', config: { tag: 'waiver-nudged' }, position: { x: 720, y: -60 } },
       ],
       edges: [
         { from: 'n1', to: 'n2' },
         { from: 'n2', to: 'n3' },
+        { from: 'n3', to: 'n5', branch: 'true' },
         { from: 'n3', to: 'n4', branch: 'false' },
       ],
       stats: { runs: 2_640, successes: 2_601, failures: 39, lastRunAt: addMinutes(now, -rng.int(5, 60)) },

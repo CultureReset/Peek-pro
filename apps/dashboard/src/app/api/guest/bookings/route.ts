@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { createBooking, getRepository } from '@peek/data';
+import { createBooking, dispatchEvent, getRepository } from '@peek/data';
 import { badRequest, problem } from '@/lib/api';
 
 /**
@@ -85,6 +85,24 @@ export async function POST(request: Request) {
   }
 
   const booking = result.data!;
+
+  // Fire the workflows listening for this. Dispatching from the route rather
+  // than from inside `createBooking` keeps the mutation a mutation: the write
+  // is what must succeed, and a Slack post failing afterwards must not roll
+  // back a booking the guest has already been charged for.
+  dispatchEvent(
+    repo,
+    'booking.created',
+    {
+      bookingId: booking.id,
+      customerId: booking.customerId,
+      productId: booking.items[0]?.productId,
+      grandTotal: booking.totals.grandTotal,
+      partySize: booking.participants.length,
+      source: booking.source,
+    },
+    { actorId: 'system', actorName: 'Workflow dispatcher', actorType: 'system' },
+  );
 
   return NextResponse.json(
     {

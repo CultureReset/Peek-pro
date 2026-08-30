@@ -11,6 +11,7 @@ export * from './repository';
 export * from './mutations';
 export * from './config-mutations';
 export * from './agent-executor';
+export * from './workflow-executor';
 export * from './store';
 export * from './rng';
 export * from './apps-catalog';

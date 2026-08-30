@@ -7,6 +7,9 @@ import {
   decideAgentTask,
   executeApprovedTask,
   runAgent,
+  runWorkflow,
+  upsertWorkflow,
+  deleteWorkflow,
   createAvailabilityBlock,
   createProduct,
   deactivateRatePlan,
@@ -31,6 +34,7 @@ import type {
   PolicyDraft,
   ProductDraft,
   RatePlanDraft,
+  WorkflowDraft,
 } from '@peek/data';
 import { getSession } from './session';
 
@@ -441,4 +445,70 @@ export async function updateAgentAction(
 
   revalidateAll();
   return { ok: true, data: { id: agent.id } };
+}
+
+/* ------------------------------------------------------------------ *
+ * Workflows
+ * ------------------------------------------------------------------ */
+
+export async function saveWorkflowAction(
+  draft: WorkflowDraft & { id?: string },
+): Promise<MutationResult<{ id: string }>> {
+  const actor = await actorContext('apps:edit');
+  if (!actor.ok) return actor.result;
+
+  const result = upsertWorkflow(getRepository(), draft, actor.ctx);
+  if (result.ok) revalidateAll();
+  return result.ok
+    ? { ok: true, data: { id: result.data!.id } }
+    : { ok: false, error: result.error, fieldErrors: result.fieldErrors };
+}
+
+export async function deleteWorkflowAction(
+  workflowId: string,
+): Promise<MutationResult<{ id: string }>> {
+  const actor = await actorContext('apps:edit');
+  if (!actor.ok) return actor.result;
+
+  const result = deleteWorkflow(getRepository(), workflowId, actor.ctx);
+  if (result.ok) revalidateAll();
+  return result;
+}
+
+/**
+ * Run a workflow, for real or as a dry run.
+ *
+ * A dry run walks the same graph and evaluates the same conditions — it just
+ * refuses to write. That is what makes it worth having: it exercises the
+ * branching, which is where workflows actually go wrong.
+ */
+export async function runWorkflowAction(
+  workflowId: string,
+  dryRun: boolean,
+): Promise<
+  MutationResult<{
+    status: string;
+    error?: string;
+    steps: { nodeId: string; status: string; output?: string }[];
+  }>
+> {
+  const actor = await actorContext(dryRun ? 'apps:view' : 'apps:edit');
+  if (!actor.ok) return actor.result;
+
+  const result = runWorkflow(getRepository(), workflowId, actor.ctx, { dryRun });
+  if (!result.ok) return { ok: false, error: result.error };
+  if (!dryRun) revalidateAll();
+
+  return {
+    ok: true,
+    data: {
+      status: result.data!.status,
+      error: result.data!.error,
+      steps: result.data!.nodeResults.map((node) => ({
+        nodeId: node.nodeId,
+        status: node.status,
+        output: node.output,
+      })),
+    },
+  };
 }

@@ -34,3 +34,4 @@ export * from './engines/dynamic-pricing';
 export * from './engines/assignment';
 export * from './engines/analytics';
 export * from './engines/agent-runtime';
+export * from './engines/workflow-engine';

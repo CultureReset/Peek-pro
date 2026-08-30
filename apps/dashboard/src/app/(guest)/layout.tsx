@@ -35,6 +35,12 @@ export default function GuestLayout({ children }: { children: React.ReactNode })
               Book
             </Link>
             <Link
+              href="/gift-cards"
+              className="rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink"
+            >
+              Gift cards
+            </Link>
+            <Link
               href="/portal"
               className="rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink"
             >

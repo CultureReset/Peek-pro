@@ -30,6 +30,7 @@ const BookingSchema = z.object({
   }),
   protection: z.boolean().optional(),
   promoCode: z.string().optional(),
+  giftCardCode: z.string().optional(),
   attribution: z
     .object({
       source: z.string().optional(),

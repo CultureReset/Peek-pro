@@ -201,6 +201,8 @@ export interface CreateBookingInput {
   participants?: { firstName: string; lastName: string; type?: Participant['type'] }[];
   source: BookingSource;
   promoCode?: string;
+  /** A gift card code to spend against this booking. */
+  giftCardCode?: string;
   protection?: boolean;
   tipAmount?: Cents;
   /** How the guest paid. Cash and terminal imply an operator took it. */
@@ -336,7 +338,17 @@ export function createBooking(
     status: 'active',
   };
 
-  const totals = computeTotals({
+  /*
+   * Gift cards are applied after the rest of the total is known, because a card
+   * spends what the basket costs rather than a fixed amount — the balance and
+   * the basket both have to be settled before either can be resolved against
+   * the other.
+   *
+   * Priced in two passes: once to learn the total, once with the card applied.
+   * Cheaper than threading a placeholder through the engine, and it means the
+   * card can never reduce a total the engine has not already agreed.
+   */
+  const provisional = computeTotals({
     items: [item],
     products: new Map([[product.id, product]]),
     fees: repo.data.fees,
@@ -346,6 +358,53 @@ export function createBooking(
     protectionPurchased: input.protection ?? false,
     protectionRateBps: 800,
   });
+
+  let giftCardApplied = 0;
+  let giftCard: { code: string } | undefined;
+
+  if (input.giftCardCode) {
+    const card = repo.data.giftCards.find(
+      (entry) => entry.code.toUpperCase() === input.giftCardCode!.trim().toUpperCase(),
+    );
+
+    if (!card) {
+      return fail('That gift card code is not valid.', { giftCardCode: 'unknown' });
+    }
+    if (card.status === 'void' || card.status === 'issued') {
+      return fail('That gift card cannot be used yet.', { giftCardCode: 'not available' });
+    }
+    if (card.expiresAt && card.expiresAt < now) {
+      return fail('That gift card has expired.', { giftCardCode: 'expired' });
+    }
+    if (card.remainingAmount <= 0) {
+      return fail('That gift card has already been spent.', { giftCardCode: 'spent' });
+    }
+    if (card.productIds.length > 0 && !card.productIds.includes(product.id)) {
+      return fail('That gift card cannot be used on this experience.', {
+        giftCardCode: 'not valid here',
+      });
+    }
+
+    // Never against the tip: a tip is the guide's money, not the operator's to
+    // discount, and a card that swallowed it would quietly cost somebody wages.
+    const spendable = provisional.grandTotal - provisional.tipTotal;
+    giftCardApplied = Math.min(card.remainingAmount, Math.max(0, spendable));
+    giftCard = { code: card.code };
+  }
+
+  const totals = giftCardApplied > 0
+    ? computeTotals({
+        items: [item],
+        products: new Map([[product.id, product]]),
+        fees: repo.data.fees,
+        taxRates: repo.data.taxRates,
+        promo: promo ?? null,
+        tipAmount: input.tipAmount ?? 0,
+        protectionPurchased: input.protection ?? false,
+        protectionRateBps: 800,
+        giftCardApplied,
+      })
+    : provisional;
 
   /* -------------------------- customer ------------------------ */
 
@@ -584,6 +643,37 @@ export function createBooking(
   };
 
   repo.data.bookings.unshift(booking);
+
+  /*
+   * Debit the gift card.
+   *
+   * After the booking exists, so the redemption can name it — and so a failure
+   * anywhere earlier leaves the card untouched rather than spent against a
+   * booking that never happened. The balance is re-checked because the quote
+   * above may be seconds old and the same code may have been used on another
+   * device in between.
+   */
+  if (giftCard && giftCardApplied > 0) {
+    const card = repo.data.giftCards.find((entry) => entry.code === giftCard!.code);
+    if (card && card.remainingAmount >= giftCardApplied) {
+      card.remainingAmount -= giftCardApplied;
+      card.redemptions = [
+        ...card.redemptions,
+        { bookingId: booking.id, amount: giftCardApplied, at: now },
+      ];
+      card.status = card.remainingAmount === 0 ? 'depleted' : 'active';
+      card.updatedAt = now;
+      booking.giftCardIds = [card.id];
+
+      audit(repo, ctx, {
+        action: 'gift_card.redeemed',
+        entityType: 'gift_card',
+        entityId: card.id,
+        summary: `${(giftCardApplied / 100).toFixed(2)} of ${card.code} spent on ${booking.code}`,
+        metadata: { bookingId: booking.id, remaining: card.remainingAmount },
+      });
+    }
+  }
   repo.data.payments.push(...payments);
   repo.data.resourceAssignments.push(...assignments);
 

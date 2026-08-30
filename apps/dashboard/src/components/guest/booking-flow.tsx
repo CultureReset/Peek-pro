@@ -108,6 +108,11 @@ export function BookingFlow({ data }: { data: BookingFlowData }) {
   const [promoInput, setPromoInput] = React.useState('');
   const [promoApplied, setPromoApplied] = React.useState<string | null>(null);
   const [promoError, setPromoError] = React.useState<string | null>(null);
+  const [giftInput, setGiftInput] = React.useState('');
+  const [giftApplied, setGiftApplied] = React.useState<{ code: string; applicable: number } | null>(
+    null,
+  );
+  const [giftError, setGiftError] = React.useState<string | null>(null);
 
   const [firstName, setFirstName] = React.useState('');
   const [lastName, setLastName] = React.useState('');
@@ -271,6 +276,7 @@ export function BookingFlow({ data }: { data: BookingFlowData }) {
           customer: { firstName, lastName, email, phone, marketingOptIn },
           protection,
           promoCode: promoApplied ?? undefined,
+          giftCardCode: giftApplied?.code,
         }),
       });
 
@@ -681,6 +687,59 @@ export function BookingFlow({ data }: { data: BookingFlowData }) {
                 </p>
               )}
               {promoError && <p className="mt-1.5 text-xs text-critical">{promoError}</p>}
+            </div>
+
+            {/* Gift cards are quoted against this basket rather than just
+                validated: a card restricted to other products, or smaller than
+                the total, is worth telling the guest about before they pay. */}
+            <div className="rounded-xl border border-line bg-surface p-3.5">
+              <p className="mb-2 text-xs font-medium text-ink-muted">Paying with a gift card?</p>
+              <div className="flex gap-2">
+                <Input
+                  placeholder="GC-XXXX-XXXX-XXXX"
+                  value={giftInput}
+                  onChange={(event) => {
+                    setGiftInput(event.target.value.toUpperCase());
+                    setGiftError(null);
+                  }}
+                  className="flex-1"
+                />
+                <Button
+                  variant="secondary"
+                  disabled={!giftInput.trim()}
+                  onClick={async () => {
+                    const query = new URLSearchParams({
+                      code: giftInput.trim(),
+                      total: String(priced?.totals.grandTotal ?? 0),
+                      productIds: product.id,
+                    });
+                    const response = await fetch(`/api/guest/gift-cards?${query}`);
+                    const body = await response.json().catch(() => ({}));
+
+                    if (!response.ok) {
+                      setGiftApplied(null);
+                      setGiftError(body.detail ?? 'That card cannot be used.');
+                      return;
+                    }
+                    if (body.data.applicable === 0) {
+                      setGiftApplied(null);
+                      setGiftError(body.data.reason ?? 'That card is worth nothing on this booking.');
+                      return;
+                    }
+                    setGiftApplied({ code: giftInput.trim(), applicable: body.data.applicable });
+                    setGiftError(null);
+                  }}
+                >
+                  Check
+                </Button>
+              </div>
+              {giftApplied && (
+                <p className="mt-1.5 flex items-center gap-1 text-xs text-positive">
+                  <Check className="h-3 w-3" />
+                  {money(giftApplied.applicable)} will come off this booking.
+                </p>
+              )}
+              {giftError && <p className="mt-1.5 text-xs text-critical">{giftError}</p>}
             </div>
           </section>
         )}

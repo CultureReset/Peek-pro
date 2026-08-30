@@ -8,6 +8,7 @@
 
 export * from './dataset';
 export * from './repository';
+export * from './mutations';
 export * from './store';
 export * from './rng';
 export * from './apps-catalog';

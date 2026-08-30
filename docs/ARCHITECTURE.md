@@ -5,7 +5,9 @@
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │  apps/dashboard          Next.js 15 App Router                │
-│  ├─ app/                 71 routes across 24 modules          │
+│  ├─ app/(operator)/      the dashboard — 24 modules           │
+│  ├─ app/(guest)/         the storefront — book, portal, sign  │
+│  ├─ app/api/             shared route handlers                │
 │  ├─ components/          module-specific client components    │
 │  └─ lib/                 session, formatting, API helpers      │
 └──────────────────────────────────────────────────────────────┘
@@ -14,7 +16,7 @@
 ┌────────────────┐  ┌──────────────────┐  ┌──────────────────┐
 │  @peek/ui      │  │  @peek/data      │  │  @peek/core      │
 │  design system │  │  schema + seed   │  │  domain + engines │
-│                │  │  + repository    │  │                   │
+│                │  │  repo + writes   │  │                   │
 └────────────────┘  └──────────────────┘  └──────────────────┘
         │                    │                    ▲
         └────────────────────┴────────────────────┘
@@ -89,6 +91,7 @@ src/
 ├── rng.ts            deterministic PRNG (mulberry32)
 ├── dataset.ts        the in-memory shape + O(1) lookup index
 ├── repository.ts     the interface everything above reads through
+├── mutations.ts      the write path — every operation that changes state
 ├── store.ts          process-wide singleton, survives hot reload
 ├── apps-catalog.ts   App Store listings (platform data, not tenant data)
 └── seed/             six-stage generation pipeline
@@ -130,6 +133,35 @@ Nothing above `@peek/data` touches the arrays. Pages and route handlers call
 `repo.getBookingDetail(id)`. Swapping in Postgres means implementing the same
 methods against SQL.
 
+### The write path
+
+`mutations.ts` holds every operation that changes the world. They are free
+functions taking the repository rather than methods on it, for two reasons: the
+boundary between "reads" and "writes" stays visible at the call site, and
+porting to SQL means wrapping each function in a transaction rather than
+untangling a class.
+
+Each one is responsible for the *whole* consequence of a change, not just the
+row that obviously moved. `cancelBooking` does not only set a status — it
+quotes the policy, issues a refund or a store credit, returns the seats to the
+session, releases the physical units, updates the payment state, refreshes the
+customer's lifetime value, writes the audit event and flags the waitlist. That
+is the difference between a mutation layer and a setter.
+
+Two invariants hold across all of them:
+
+- **Capacity is checked server-side on every write.** The browser prices fast
+  and optimistically; it is never trusted. A checkout that loses the race gets
+  `409 No longer available`.
+- **Failures are values, not exceptions.** Every mutation returns
+  `MutationResult<T>` with `ok`, an `error` a human can read, and optional
+  `fieldErrors` a form can render inline.
+
+`Repository.reindex()` rebuilds the lookup maps after any write that adds or
+removes a row. Skipping it would leave the next read looking at a stale index —
+the freshly created booking would exist in the array and be invisible to
+`getBooking`.
+
 ---
 
 ## `@peek/ui` — the design system
@@ -162,6 +194,36 @@ and scale to a 360px phone without a resize observer.
 ---
 
 ## `apps/dashboard` — the application
+
+### Two surfaces, one process
+
+The app serves two audiences from two route groups:
+
+```
+src/app/
+├── layout.tsx          minimal: document, theme tokens, toast portal
+├── (operator)/         the dashboard — AppShell, 24 modules, 70 routes
+│   └── layout.tsx      sidebar, command palette, mobile tab bar
+├── (guest)/            the storefront — no sidebar, no palette, no modules
+│   ├── layout.tsx      operator branding, three links, a footer
+│   ├── book/           browse and the five-step booking flow
+│   ├── booked/[code]/  confirmation
+│   ├── portal/         lookup and self-service management
+│   └── sign/[code]/    waiver signing
+└── api/                shared route handlers
+```
+
+Route groups do not appear in the URL, so `(operator)/bookings/page.tsx` still
+serves `/bookings`. What they buy is a **layout boundary**: a guest never
+inherits the operator chrome, and the two can diverge visually without either
+one growing conditionals.
+
+They share a process, and therefore the repository singleton. A booking taken
+at `/book` is in the same array `/bookings` reads on the next request — the
+seats are gone from `/calendar` and the physical bikes are reserved on
+`/resources/assignments` with no synchronisation step at all. That is not a
+shortcut; it is what a single-writer system genuinely looks like before you
+shard it.
 
 ### Rendering strategy
 

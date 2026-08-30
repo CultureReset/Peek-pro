@@ -82,11 +82,20 @@ export interface AvailabilityQuery {
  */
 export class Repository {
   readonly data: Dataset;
-  readonly index: DatasetIndex;
+  /**
+   * Rebuilt after any mutation that adds or removes a row. Reads go through
+   * these maps, so a stale index would silently hide freshly written records.
+   */
+  index: DatasetIndex;
 
   constructor(data: Dataset) {
     this.data = data;
     this.index = buildIndex(data);
+  }
+
+  /** Call after a write that changed the shape of a collection. */
+  reindex(): void {
+    this.index = buildIndex(this.data);
   }
 
   get orgId(): ID {

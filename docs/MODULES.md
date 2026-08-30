@@ -1,6 +1,48 @@
 # Modules
 
-24 modules, 71 routes. Every one is declared in
+## Guest surfaces
+
+Three routes the *customer* sees, under `app/(guest)/` with their own layout —
+no sidebar, no command palette, no module navigation.
+
+### Book — `/book`, `/book/[slug]`
+The storefront and the five-step flow: **day → time → guests → extras → pay**.
+
+The whole pricing configuration for one product — rate plans, duration ladders,
+add-ons, fees, taxes, pricing schedules — plus a fortnight of availability is
+sent in the initial payload. Every tap re-prices locally through the same
+engine the operator's POS uses, so the running total moves instantly and cannot
+disagree with what the server will charge. The only call before checkout is the
+final create, which re-prices and re-checks capacity authoritatively.
+
+Below `sm` the whole thing is one column with 40px steppers and a summary that
+collapses to a sticky total — a phone is where most of these get booked.
+
+### Confirmation — `/booked/[code]`
+Reference, meeting point, what to bring, and the one thing still outstanding:
+the waiver.
+
+### Portal — `/portal`, `/portal/[code]`
+Self-service. Reschedule against the policy (with alternatives loaded and the
+change fee stated), cancel with the **exact refund shown before committing**,
+buy the extras flagged as post-booking upsells, and tip the guide after the
+trip. Every action re-quotes on the server; the portal never computes an
+entitlement locally.
+
+Lookup is a server action, so it works with JavaScript disabled.
+
+### Waiver signing — `/sign/[code]`
+A real signature pad — pointer strokes on a canvas, serialised to an **SVG path**
+rather than a raster snapshot, so the stored record is a few hundred bytes,
+stays crisp at any size and renders with no asset host. Guests sign one after
+another on the same device, which is what actually happens at a counter. Each
+signature captures the template version, IP and user agent from the connection.
+
+---
+
+# Operator modules
+
+24 modules. Every one is declared in
 [`packages/core/src/modules/registry.ts`](../packages/core/src/modules/registry.ts)
 and gated on four independent axes: **plan tier**, **feature flag**,
 **vertical** and **role permission**.

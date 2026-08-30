@@ -1,9 +1,16 @@
 # Peek-style Operator Platform
 
-A from-scratch, modular replica of the back-office an operator of a **rental,
-tour or activity business** actually works in — bookings, gear, staff, money,
-guests, distribution and AI agents — built as a monorepo so each layer can be
-lifted out and reused.
+A from-scratch, modular replica of the platform a **rental, tour or activity
+business** runs on — both halves of it:
+
+- the **operator dashboard** — bookings, gear, staff, money, guests,
+  distribution and AI agents
+- the **guest-facing storefront** — booking flow, customer portal and waiver
+  signing
+
+They share one process and one repository, so a booking taken in the storefront
+appears on the operator's manifest immediately, with the seats decremented and
+the physical gear reserved. No sync, no queue, no eventual consistency.
 
 It ships with a complete, internally consistent demo tenant: *Bayside Board &
 Bike*, a three-location coastal rental company with ~1,400 bookings across a
@@ -21,8 +28,8 @@ npm run dev        # http://localhost:3000
 ```
 
 ```bash
-npm test           # 49 unit tests over the domain engines
-npm run build      # production build (71 routes)
+npm test           # 75 unit tests over the engines and the write path
+npm run build      # production build (78 routes)
 npm run typecheck  # all four packages
 ```
 
@@ -38,7 +45,7 @@ tenant.
 packages/core     Domain layer — types, engines, module registry. No React, no I/O.
 packages/data     Postgres schema, deterministic seed generator, repository layer.
 packages/ui       Design system — primitives, data table, overlays, SVG charts.
-apps/dashboard    Next.js 15 App Router dashboard: 24 modules, 71 routes.
+apps/dashboard    Next.js 15: operator dashboard (24 modules) + guest storefront.
 docs/             Architecture, data model, module map, end-to-end flows.
 ```
 
@@ -56,7 +63,21 @@ in the browser at the point of sale, and in the test suite.
 
 ---
 
-## The 24 modules
+## The guest storefront
+
+| Route | What it does |
+| --- | --- |
+| `/book` | Browse what is for sale, with honest live availability per card |
+| `/book/[slug]` | Five-step flow: day → time → guests → extras → pay, **re-pricing in the browser on every tap** through the same engine the server uses |
+| `/booked/[code]` | Confirmation, meeting point, what to bring, waiver prompt |
+| `/portal` · `/portal/[code]` | Self-service: reschedule against the policy, cancel with the refund shown *before* committing, buy extras, tip the guide |
+| `/sign/[code]` | Waiver signing with a real signature pad — pointer strokes serialised to SVG, one guest after another on the same device |
+
+Try it end to end: book something at `/book`, then open `/bookings` in the
+operator dashboard and watch it appear — with the seats gone from `/calendar`
+and specific bikes reserved on `/resources/assignments`.
+
+## The 24 operator modules
 
 | Group | Modules |
 | --- | --- |
@@ -139,9 +160,32 @@ as pure functions:
 | `dynamic-pricing.ts` | What should this cost? Bounded, explainable demand pricing |
 | `analytics.ts` | How are we doing? Revenue, mix, utilization, pacing, funnels |
 
-They are covered by 49 tests (`npm test`) — including the guard-rail invariants
+They are covered by 75 tests (`npm test`) — including the guard-rail invariants
 that dynamic pricing can never leave its band and a deposit can never leak into
 revenue.
+
+## The write path
+
+`packages/data/src/mutations.ts` is where the system changes. Each mutation runs
+the same engines the read path does, then keeps every derived thing consistent:
+
+| Mutation | Also updates |
+| --- | --- |
+| `createBooking` | session counts, resource assignments, customer roll-up, payments, deposit hold, promo redemptions, audit, notification |
+| `cancelBooking` | refund *or* store credit per policy, released seats, released gear, payment state, waitlist signal |
+| `rescheduleBooking` | re-runs assignment against the new window, moves seats, records history, charges the policy's fee |
+| `checkInBooking` / `completeBooking` | participant state, gear checked out → returned, deposit hold released (or retained on damage) |
+| `addAddOnToBooking` | re-prices the whole booking, charges the difference, flags the line as an upsell |
+| `signWaiver` | advances the booking's waiver status, captures template version, IP and user agent |
+| `addTip` · `joinWaitlist` · `releaseDepositHold` · `applyPriceRecommendation` · `decideAgentTask` | the obvious derived state, plus the audit trail |
+
+Every one returns a `MutationResult` with field-level errors rather than
+throwing, so a form can render exactly what went wrong.
+
+Capacity is checked **server-side on every write**. The browser prices fast; it
+is never trusted. If someone takes the last two seats while a guest is typing
+their email, the checkout returns `409 No longer available` and the flow sends
+them back to pick another time.
 
 ---
 
@@ -161,6 +205,12 @@ GET  /api/customers                           guests with consent flags
 GET  /api/reports/summary                     everything the Reports overview renders
 GET  /api/octo/products                       OCTO supplier endpoint for OTAs
 GET  /api/search?q=                           cross-record search
+
+POST /api/guest/bookings                      guest checkout (re-prices + re-checks capacity)
+GET  /api/guest/bookings/{code}               portal view with live refund and reschedule quotes
+POST /api/guest/bookings/{code}               cancel · reschedule · add_on · tip
+POST /api/guest/waivers                       record a signature
+GET  /api/guest/promo?code=                   validate a code before checkout
 ```
 
 Errors are RFC 7807 `application/problem+json`; money is always integer minor
@@ -191,9 +241,12 @@ no calling code moves.
 
 ## Scope
 
-This is a working replica of the *operator-facing* surface, built independently
-from public product descriptions. It is not affiliated with, endorsed by, or
-derived from any vendor's source code, and it uses no third-party branding. The
-guest-facing booking flow, real payment processing and live OTA connections are
-modelled through their interfaces rather than implemented against live
-providers.
+Built independently from public product descriptions. Not affiliated with,
+endorsed by, or derived from any vendor's source code, and it uses no
+third-party branding.
+
+Payment processing and OTA connections are modelled through their interfaces
+rather than implemented against live providers: no card is charged, and nothing
+is pushed to a real channel. Everything else — pricing, availability, capacity,
+assignment, policy enforcement, the write path — is real code doing real work
+against a real dataset.

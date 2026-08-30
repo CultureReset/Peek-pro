@@ -7,9 +7,12 @@
 │  apps/dashboard          Next.js 15 App Router                │
 │  ├─ app/(operator)/      the dashboard — 24 modules           │
 │  ├─ app/(guest)/         the storefront — book, portal, sign  │
+│  ├─ app/(partner)/       what a hotel or concierge desk sees  │
+│  ├─ app/(kiosk)/         unattended counter check-in          │
+│  ├─ app/(marketing)/     the public front door                │
 │  ├─ app/api/             shared route handlers                │
 │  ├─ components/          module-specific client components    │
-│  └─ lib/                 session, formatting, API helpers      │
+│  └─ lib/                 session, actions, formatting          │
 └──────────────────────────────────────────────────────────────┘
         │                    │                    │
         ▼                    ▼                    ▼
@@ -56,6 +59,7 @@ src/
 │   ├── connectivity.ts    Channel, ChannelListing, AppInstall, ApiKey, Webhook
 │   ├── workforce.ts       Agent, AgentRun, AgentTask, Workflow
 │   └── comms.ts           MessageTemplate, Automation, Message, Thread, Notification
+├── text.ts                slugify, humanize, initials, truncate
 ├── modules/registry.ts    the module registry (see below)
 └── engines/               pure business logic
     ├── time.ts            dependency-free date arithmetic + formatting
@@ -65,6 +69,9 @@ src/
     ├── booking-lifecycle.ts   state machine, cancellation/reschedule quoting
     ├── dynamic-pricing.ts     bounded demand pricing with attribution
     ├── assignment.ts      resource + staff matching
+    ├── commission.ts      partner commission: gross/net, tiers, caps
+    ├── agent-runtime.ts   agent planners + guard rails (decides, never acts)
+    ├── workflow-engine.ts graph validation, execution, auto-layout
     └── analytics.ts       reporting reducers
 ```
 
@@ -87,14 +94,18 @@ domain portable between server, browser and test runner.
 
 ```
 src/
-├── schema.sql        ~60 tables, RLS, exclusion constraints, reporting views
-├── rng.ts            deterministic PRNG (mulberry32)
-├── dataset.ts        the in-memory shape + O(1) lookup index
-├── repository.ts     the interface everything above reads through
-├── mutations.ts      the write path — every operation that changes state
-├── store.ts          process-wide singleton, survives hot reload
-├── apps-catalog.ts   App Store listings (platform data, not tenant data)
-└── seed/             six-stage generation pipeline
+├── schema.sql            ~60 tables, RLS, exclusion constraints, reporting views
+├── rng.ts                deterministic PRNG (mulberry32)
+├── dataset.ts            the in-memory shape + O(1) lookup index
+├── repository.ts         the interface everything above reads through
+├── mutations.ts          the booking write path
+├── config-mutations.ts   the configuration write path, with its own validation
+├── gift-cards.ts         issue, quote, redeem, deliver, and the liability figure
+├── agent-executor.ts     observation gathering + effects for the agent runtime
+├── workflow-executor.ts  node implementations + event dispatch
+├── store.ts              process-wide singleton, survives hot reload
+├── apps-catalog.ts       App Store listings (platform data, not tenant data)
+└── seed/                 six-stage generation pipeline
 ```
 
 ### Why a seed pipeline rather than fixtures
@@ -162,6 +173,34 @@ removes a row. Skipping it would leave the next read looking at a stale index �
 the freshly created booking would exist in the array and be invisible to
 `getBooking`.
 
+### Configuration is a different kind of write
+
+`config-mutations.ts` is separate from `mutations.ts` because the two ask
+different questions. A booking mutation mostly asks "is this still available?".
+A configuration mutation has to ask "can this shape produce nonsense
+downstream?" — because nothing throws when it does.
+
+An inverted duration ladder does not error; the business quietly undercharges
+until somebody reads a report closely. A policy whose windows are out of order
+silently refunds people who cancelled late. So the configuration layer refuses
+a ladder where a longer rental costs cheaper, a policy that pays better the
+later you cancel, a tax on refundable deposits, two stackable pricing rules at
+the same priority, and publishing a product with nothing priced or scheduled.
+
+### Two runtimes, both split decide-from-act
+
+The agent runtime and the workflow engine follow the same shape: the decision
+half is pure and lives in `@peek/core`, the effect half lives in `@peek/data`.
+
+That split is what makes them testable in the way that matters — you can ask
+"what would this agent do to these twelve departures?" without letting it
+reprice them, and dry-run a workflow through its real conditions without letting
+it write.
+
+Every agent write goes through the same mutations the dashboard uses. There is
+no agent-only back door, so an agent cannot do anything an operator could not do
+by hand, and the audit trail reads identically.
+
 ---
 
 ## `@peek/ui` — the design system
@@ -202,21 +241,34 @@ The app serves two audiences from two route groups:
 ```
 src/app/
 ├── layout.tsx          minimal: document, theme tokens, toast portal
-├── (operator)/         the dashboard — AppShell, 24 modules, 70 routes
+├── (operator)/         the dashboard — AppShell, 24 modules
 │   └── layout.tsx      sidebar, command palette, mobile tab bar
 ├── (guest)/            the storefront — no sidebar, no palette, no modules
-│   ├── layout.tsx      operator branding, three links, a footer
 │   ├── book/           browse and the five-step booking flow
 │   ├── booked/[code]/  confirmation
 │   ├── portal/         lookup and self-service management
+│   ├── gift-cards/     buy a card, with scheduled delivery
 │   └── sign/[code]/    waiver signing
+├── (partner)/          one partner's own numbers, and nothing else
+├── (kiosk)/            unattended counter check-in
+├── (marketing)/        the platform's own front door, no tenant data
 └── api/                shared route handlers
 ```
 
 Route groups do not appear in the URL, so `(operator)/bookings/page.tsx` still
 serves `/bookings`. What they buy is a **layout boundary**: a guest never
-inherits the operator chrome, and the two can diverge visually without either
-one growing conditionals.
+inherits the operator chrome, and the surfaces can diverge visually without any
+of them growing conditionals.
+
+Each boundary encodes something real about its audience:
+
+- **Guest** — the operator's branding, three links, no operator data.
+- **Partner** — their own commission and links. A cut-down operator dashboard
+  would expose other partners' performance and the operator's margins.
+- **Kiosk** — no navigation at all, and nothing persists between guests. Every
+  link is a way for one guest to leave something on screen for the next.
+- **Marketing** — no org branding at all, because these pages describe the
+  platform rather than any tenant.
 
 They share a process, and therefore the repository singleton. A booking taken
 at `/book` is in the same array `/bookings` reads on the next request — the

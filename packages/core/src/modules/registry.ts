@@ -264,21 +264,6 @@ export const MODULES: ModuleDescriptor[] = [
     keywords: ['rates', 'dynamic', 'seasonal', 'yield', 'revenue management'],
   },
   {
-    key: 'pos',
-    label: 'Point of Sale',
-    shortLabel: 'POS',
-    description: 'Walk-up sales and gear handover.',
-    href: '/pos',
-    icon: 'ScanLine',
-    group: 'sell',
-    order: 4,
-    permission: 'pos:view',
-    requiredFeatures: ['pos'],
-    minPlan: 'growth',
-    verticals: [],
-    keywords: ['walk up', 'register'],
-  },
-  {
     key: 'customers',
     label: 'Customers',
     description: 'Guest profiles, history, lifetime value and segments.',
@@ -644,8 +629,17 @@ export function findModule(key: ModuleKey): ModuleDescriptor | undefined {
   return MODULES.find((m) => m.key === key);
 }
 
-/** Resolve the active module from a pathname, longest-prefix wins. */
-export function moduleForPath(pathname: string): ModuleDescriptor | undefined {
+/**
+ * Resolve the active module from a path, longest-prefix wins.
+ *
+ * Query strings and fragments are stripped first. The app feeds this
+ * `usePathname()`, which never carries either — but several tab hrefs do
+ * (`/bookings?range=today`), and a caller passing one of those a full href
+ * would otherwise get `undefined` and lose the whole module chrome.
+ */
+export function moduleForPath(path: string): ModuleDescriptor | undefined {
+  const pathname = path.split(/[?#]/)[0] ?? path;
+
   const candidates = MODULES.filter(
     (m) => pathname === m.href || (m.href !== '/' && pathname.startsWith(`${m.href}/`)),
   );

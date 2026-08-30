@@ -330,3 +330,144 @@ and reconciles each payout against the bank deposit
 
 Deposit authorizations never appear in a payout, because they were never
 captured.
+
+---
+
+## 10. Buying and spending a gift card
+
+```
+GUEST BUYS                                    LATER, SOMEONE ELSE SPENDS IT
+──────────                                    ────────────────────────────
+/gift-cards
+  amount, recipient, message                  checkout enters the code
+  optional delivery date                              │
+        │                                             ▼
+        ▼                                     quote against THIS basket
+purchaseGiftCard                                ├─ not delivered yet?  refuse
+  ├─ code (no O/0, I/1, S/5)                    ├─ expired?            refuse
+  ├─ status: delivered | issued                 ├─ wrong products?     worth 0
+  ├─ payment row with NO bookingId              └─ else: min(balance, basket)
+  │    └─ a liability, not revenue                      │
+  └─ expiresAt: +3 years                                ▼
+        │                                       createBooking
+        ▼                                         ├─ price once  → learn the total
+  scheduled? held as `issued`                     ├─ apply card  → price again
+  until deliverDueGiftCards runs                  ├─ never against the tip
+                                                  ├─ booking is written
+                                                  └─ THEN debit, re-checking
+                                                       the balance
+```
+
+Two orderings carry the weight. The card is debited **after** the booking exists,
+so a failure anywhere earlier leaves it untouched rather than spent against a
+booking that never happened. And the total is priced twice rather than threading
+a placeholder through the engine, because a card spends what the basket costs —
+both have to be settled before either resolves against the other.
+
+A card never comes off the tip. That is the guide's money.
+
+---
+
+## 11. An agent run
+
+```
+trigger (schedule | event | "run now")
+        │
+        ▼
+gather observations ── gated by allowedTools
+        │              a planner cannot see what was not granted
+        ▼
+planRun()  ← pure, in @peek/core
+        │   observations → intentions, no writes possible
+        ▼
+for each proposed action:
+        │
+        ├─ evaluateGuardrails()
+        │     ├─ forbidden tool     → BLOCKED (absolute)
+        │     ├─ denied entity      → BLOCKED (absolute)
+        │     ├─ outside hours      → BLOCKED (absolute)
+        │     ├─ over money limit   → needs a human
+        │     ├─ over record limit  → needs a human
+        │     └─ autonomy           → decides the rest
+        │
+        ├─ autonomous  → executeAction() through the ORDINARY mutations
+        └─ otherwise   → filed as a proposal with its diff
+        ▼
+AgentRun persisted with the full trace
+        │
+        ▼
+LATER: a human approves
+        │
+        ▼
+executeApprovedTask() ── re-validates against the world as it is NOW
+        └─ stale proposal fails loudly rather than overwriting somebody's work
+```
+
+The absolute rails and the escalating ones are deliberately different. Collapsing
+them would let an operator approve their way past a limit meant to be hard.
+
+---
+
+## 12. A workflow firing
+
+```
+booking.created
+        │
+        ▼
+dispatchEvent() ── from the ROUTE, not from inside createBooking
+        │           a Slack post failing must not roll back a paid booking
+        ▼
+for each active workflow listening:
+        │
+        ├─ trigger filters → no match? status = FILTERED (a success)
+        │
+        ▼
+executeWorkflow() walks the graph
+        │
+        ├─ action node    → run it, merge what it produced into the context
+        ├─ condition node → evaluate, follow ONE branch
+        │                   the other subtree is recorded as SKIPPED,
+        │                   never omitted — an absent step is
+        │                   indistinguishable from one never wired up
+        └─ failure        → stop; later steps would run against a context
+                            missing what this one should have produced
+        ▼
+WorkflowRun persisted with every node's outcome
+```
+
+Validation happens at **save**, not at fire: a condition with one branch wired, a
+node nothing leads to, a cycle, a missing required config key. None of those fail
+loudly at run time — they fail as silence.
+
+---
+
+## 13. Kiosk check-in
+
+```
+guest at the counter
+        │
+        ▼
+/kiosk — code, or surname scoped to TODAY's departures only
+        │        (a public terminal must not be a guest directory)
+        ▼
+/kiosk/[code]
+        │
+        ├─ waivers outstanding? ── sign here, one guest after another
+        │                          same pad, same API, same evidence as at home
+        ├─ balance due?         ── settle here or at the counter (not a blocker)
+        └─ extras?              ── same endpoint the portal uses
+        ▼
+POST /api/kiosk/check-in
+        ├─ not today?            → 409  (caught here, not at the dock)
+        ├─ waiver outstanding?   → 409  (stricter than the operator's check-in)
+        └─ else → checkInBooking() — the ORDINARY mutation
+        ▼
+gear codes shown · manifest updated on the next request
+        │
+        ▼
+screen clears itself and returns to /kiosk
+```
+
+Both guards live in the route rather than the component. Enforcing them only in
+the UI leaves a publicly reachable endpoint that skips them — which is exactly
+what the first runtime test showed.

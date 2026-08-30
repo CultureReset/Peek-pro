@@ -1,12 +1,16 @@
 # Peek-style Operator Platform
 
 A from-scratch, modular replica of the platform a **rental, tour or activity
-business** runs on — both halves of it:
+business** runs on — all four surfaces of it:
 
 - the **operator dashboard** — bookings, gear, staff, money, guests,
   distribution and AI agents
-- the **guest-facing storefront** — booking flow, customer portal and waiver
-  signing
+- the **guest storefront** — booking flow, customer portal, waiver signing and
+  gift cards
+- the **partner portal** — what a hotel or concierge desk sees: their bookings,
+  their commission, their links
+- **kiosk mode** — unattended self-serve check-in on a counter terminal
+- and a **marketing site** describing the platform itself
 
 They share one process and one repository, so a booking taken in the storefront
 appears on the operator's manifest immediately, with the seats decremented and
@@ -28,8 +32,8 @@ npm run dev        # http://localhost:3000
 ```
 
 ```bash
-npm test           # 75 unit tests over the engines and the write path
-npm run build      # production build (78 routes)
+npm test           # 245 unit tests over the engines, the write path and the registry
+npm run build      # production build (76 routes)
 npm run typecheck  # all four packages
 ```
 
@@ -45,7 +49,7 @@ tenant.
 packages/core     Domain layer — types, engines, module registry. No React, no I/O.
 packages/data     Postgres schema, deterministic seed generator, repository layer.
 packages/ui       Design system — primitives, data table, overlays, SVG charts.
-apps/dashboard    Next.js 15: operator dashboard (24 modules) + guest storefront.
+apps/dashboard    Next.js 15: four surfaces — operator, guest, partner, kiosk.
 docs/             Architecture, data model, module map, end-to-end flows.
 ```
 
@@ -72,10 +76,41 @@ in the browser at the point of sale, and in the test suite.
 | `/booked/[code]` | Confirmation, meeting point, what to bring, waiver prompt |
 | `/portal` · `/portal/[code]` | Self-service: reschedule against the policy, cancel with the refund shown *before* committing, buy extras, tip the guide |
 | `/sign/[code]` | Waiver signing with a real signature pad — pointer strokes serialised to SVG, one guest after another on the same device |
+| `/gift-cards` | Buy a gift card, with scheduled delivery so it arrives on the day it should |
 
 Try it end to end: book something at `/book`, then open `/bookings` in the
 operator dashboard and watch it appear — with the seats gone from `/calendar`
 and specific bikes reserved on `/resources/assignments`.
+
+## The partner portal
+
+| Route | What it does |
+| --- | --- |
+| `/partner` | Sign in with a referral code — the credential a concierge desk will actually keep |
+| `/partner/[code]` | Their bookings, commission split into payable and still-to-travel, tracking links and a printable QR |
+
+Commission is computed by the same engine the operator's Affiliate Hub reads, so
+the two screens cannot drift. When they disagree, the partner is the one who
+notices.
+
+## Kiosk mode
+
+| Route | What it does |
+| --- | --- |
+| `/kiosk` | Look up by booking code or surname, scoped to today's departures only |
+| `/kiosk/[code]` | Sign outstanding waivers, settle a balance, add extras, check in |
+
+Nobody is signed in and it is physically public, so it shows one booking at a
+time, only for today, and clears itself between guests. The waiver rule is
+deliberately stricter than the operator's own check-in, and both guards live in
+the API rather than the UI.
+
+## The marketing site
+
+`/platform`, `/platform/pricing` and `/9` — the public front door, including the
+version 9 release page. The module counts and the plan comparison table are read
+from the registry rather than written by hand, so the copy cannot promise
+something the product does not actually unlock.
 
 ## The 24 operator modules
 
@@ -160,7 +195,7 @@ as pure functions:
 | `dynamic-pricing.ts` | What should this cost? Bounded, explainable demand pricing |
 | `analytics.ts` | How are we doing? Revenue, mix, utilization, pacing, funnels |
 
-They are covered by 75 tests (`npm test`) — including the guard-rail invariants
+They are covered by 245 tests (`npm test`) — including the guard-rail invariants
 that dynamic pricing can never leave its band and a deposit can never leak into
 revenue.
 
@@ -177,6 +212,10 @@ the same engines the read path does, then keeps every derived thing consistent:
 | `checkInBooking` / `completeBooking` | participant state, gear checked out → returned, deposit hold released (or retained on damage) |
 | `addAddOnToBooking` | re-prices the whole booking, charges the difference, flags the line as an upsell |
 | `signWaiver` | advances the booking's waiver status, captures template version, IP and user agent |
+| `purchaseGiftCard` / `redeemGiftCard` | issues a card as a liability rather than revenue, and debits it only after the booking exists |
+| `runAgent` / `executeApprovedTask` | observes, plans, checks guard rails, then executes or files a proposal |
+| `runWorkflow` / `dispatchEvent` | walks the graph, follows the branch a condition took, records the trace |
+| the config editors | products, rate plans, add-ons, availability, policies, taxes, fees, pricing schedules |
 | `addTip` · `joinWaitlist` · `releaseDepositHold` · `applyPriceRecommendation` · `decideAgentTask` | the obvious derived state, plus the audit trail |
 
 Every one returns a `MutationResult` with field-level errors rather than
@@ -211,6 +250,9 @@ GET  /api/guest/bookings/{code}               portal view with live refund and r
 POST /api/guest/bookings/{code}               cancel · reschedule · add_on · tip
 POST /api/guest/waivers                       record a signature
 GET  /api/guest/promo?code=                   validate a code before checkout
+POST /api/guest/gift-cards                    buy a gift card
+GET  /api/guest/gift-cards?code=&total=       what a card is worth against this basket
+POST /api/kiosk/check-in                      counter check-in (today only, waivers signed)
 ```
 
 Errors are RFC 7807 `application/problem+json`; money is always integer minor

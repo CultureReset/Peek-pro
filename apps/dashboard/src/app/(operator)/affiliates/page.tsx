@@ -1,4 +1,6 @@
-import { formatDate } from '@peek/core';
+import Link from 'next/link';
+import { ExternalLink } from 'lucide-react';
+import { buildStatement, formatDate } from '@peek/core';
 import { getRepository } from '@peek/data';
 import {
   Badge,
@@ -36,12 +38,39 @@ const KIND_LABELS: Record<string, string> = {
 export default function AffiliatesPage() {
   const repo = getRepository();
 
-  const affiliates = [...repo.data.affiliates].sort((a, b) => b.stats.revenue - a.stats.revenue);
+  /*
+   * Commission is computed live through the same engine the partner's own
+   * portal uses, rather than read from the stored roll-up.
+   *
+   * The stored figures are correct at seed time and drift the moment a booking
+   * is taken or cancelled at runtime. When an operator's screen and a partner's
+   * screen disagree about what is owed, the partner is the one who notices —
+   * so both sides read the same arithmetic rather than two copies of it.
+   */
+  const ALL_TIME = { from: '2000-01-01', to: '2100-01-01' };
+  const statements = new Map(
+    repo.data.affiliates.map((affiliate) => [
+      affiliate.id,
+      buildStatement(
+        affiliate,
+        repo.data.bookings.filter((booking) => booking.affiliateId === affiliate.id),
+        ALL_TIME,
+      ),
+    ]),
+  );
+
+  const affiliates = [...repo.data.affiliates].sort(
+    (a, b) => (statements.get(b.id)?.grossRevenue ?? 0) - (statements.get(a.id)?.grossRevenue ?? 0),
+  );
   const active = affiliates.filter((a) => a.status === 'active');
-  const revenue = affiliates.reduce((sum, a) => sum + a.stats.revenue, 0);
-  const owed = affiliates.reduce((sum, a) => sum + a.stats.commissionOwed, 0);
+  const revenue = affiliates.reduce((sum, a) => sum + (statements.get(a.id)?.grossRevenue ?? 0), 0);
+  // Payable is what has travelled, less what has already been settled.
+  const owed = affiliates.reduce(
+    (sum, a) => sum + Math.max(0, (statements.get(a.id)?.accrued ?? 0) - a.stats.commissionPaid),
+    0,
+  );
   const paid = affiliates.reduce((sum, a) => sum + a.stats.commissionPaid, 0);
-  const bookings = affiliates.reduce((sum, a) => sum + a.stats.bookings, 0);
+  const bookings = affiliates.reduce((sum, a) => sum + (statements.get(a.id)?.bookingCount ?? 0), 0);
 
   return (
     <>
@@ -94,6 +123,15 @@ export default function AffiliatesPage() {
                       : `${money(affiliate.commission.value)} per booking`}
                   </Badge>
                   {affiliate.portalEnabled && (
+                    <Link
+                      href={`/partner/${affiliate.refCode}`}
+                      className="inline-flex items-center gap-1 text-xs text-brand-700 hover:underline dark:text-brand-300"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      See their portal
+                    </Link>
+                  )}
+                  {affiliate.portalEnabled && (
                     <Badge tone="info" size="sm" variant="outline">Partner portal</Badge>
                   )}
                 </div>
@@ -105,26 +143,55 @@ export default function AffiliatesPage() {
                   </div>
                   <div>
                     <dt className="text-[10px] text-ink-subtle">Bookings</dt>
-                    <dd className="tnum text-sm font-semibold text-ink">{count(affiliate.stats.bookings)}</dd>
+                    <dd className="tnum text-sm font-semibold text-ink">
+                      {count(statements.get(affiliate.id)?.bookingCount ?? 0)}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-[10px] text-ink-subtle">Conversion</dt>
                     <dd className="tnum text-sm font-semibold text-ink">
-                      {percent(affiliate.stats.conversionRate, 1)}
+                      {percent(statements.get(affiliate.id)?.conversionRate ?? 0, 1)}
                     </dd>
                   </div>
                 </dl>
 
                 <dl>
-                  <DataRow label="Revenue referred" value={money(affiliate.stats.revenue)} mono />
-                  <DataRow label="Commission earned" value={money(affiliate.stats.commissionEarned)} mono />
+                  <DataRow
+                    label="Revenue referred"
+                    value={money(statements.get(affiliate.id)?.grossRevenue ?? 0)}
+                    mono
+                  />
+                  <DataRow
+                    label="Commission earned"
+                    value={money(
+                      (statements.get(affiliate.id)?.accrued ?? 0) +
+                        (statements.get(affiliate.id)?.pending ?? 0),
+                    )}
+                    mono
+                  />
+                  <DataRow
+                    label="Still to travel"
+                    value={money(statements.get(affiliate.id)?.pending ?? 0)}
+                    mono
+                  />
                   <DataRow label="Paid to date" value={money(affiliate.stats.commissionPaid)} mono />
                   <div className="mt-1 border-t border-line pt-1.5">
                     <DataRow
                       label={<span className="font-medium text-ink">Owed</span>}
                       value={
-                        <span className={affiliate.stats.commissionOwed > 0 ? 'font-semibold text-caution' : 'font-semibold'}>
-                          {money(affiliate.stats.commissionOwed)}
+                        <span
+                          className={
+                            (statements.get(affiliate.id)?.accrued ?? 0) - affiliate.stats.commissionPaid > 0
+                              ? 'font-semibold text-caution'
+                              : 'font-semibold'
+                          }
+                        >
+                          {money(
+                            Math.max(
+                              0,
+                              (statements.get(affiliate.id)?.accrued ?? 0) - affiliate.stats.commissionPaid,
+                            ),
+                          )}
                         </span>
                       }
                       mono

@@ -650,7 +650,7 @@ export function seedBookings(ctx: SeedContext, input: BookingSeedInput) {
         paymentStatus: derivePaymentStatus(totals.grandTotal, paidTotal, refundedTotal),
         source,
         channelId: source === 'ota' ? rng.pick(['chn_0001', 'chn_0002', 'chn_0003']) : undefined,
-        affiliateId: source === 'affiliate' ? rng.pick(['aff_0001', 'aff_0002', 'aff_0003']) : undefined,
+        affiliateId: source === 'affiliate' ? rng.pick(['aff_0001', 'aff_0002', 'aff_0003', 'aff_0004']) : undefined,
         externalRef: source === 'ota' ? `OTA-${rng.int(100000, 999999)}` : undefined,
         items: [item],
         participants,

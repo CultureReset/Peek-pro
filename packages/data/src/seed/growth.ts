@@ -1,3 +1,4 @@
+import { buildStatement } from '@peek/core';
 import type {
   Affiliate,
   Booking,
@@ -230,10 +231,11 @@ export function seedGrowth(
   ];
 
   const affiliates: Affiliate[] = affiliateSpecs.map(([id, name, email, kind, bps], index) => {
-    const bookings = rng.int(18, 260);
-    const revenue = bookings * rng.int(6000, 18000);
-    const earned = Math.round((revenue * bps) / 10_000);
-    const paid = Math.round(earned * rng.float(0.55, 0.95));
+    // Clicks are the one figure with no source in the dataset — nothing records
+    // a click — so they are generated. Everything downstream of a booking is
+    // computed, below, from the bookings that actually carry this affiliate id.
+    const clicks = rng.int(400, 9000);
+
     return {
       id,
       orgId,
@@ -249,18 +251,46 @@ export function seedGrowth(
       portalEnabled: index < 3,
       payoutMethod: index < 2 ? 'invoice' : 'ach',
       stats: {
-        clicks: bookings * rng.int(8, 40),
-        bookings,
-        revenue,
-        commissionEarned: earned,
-        commissionPaid: paid,
-        commissionOwed: earned - paid,
-        conversionRate: rng.float(0.02, 0.14),
+        clicks,
+        bookings: 0,
+        revenue: 0,
+        commissionEarned: 0,
+        commissionPaid: 0,
+        commissionOwed: 0,
+        conversionRate: 0,
       },
       agreementSignedAt: index === 4 ? undefined : addDays(now, -rng.int(30, 400)),
       ...stamps(addDays(now, -rng.int(30, 400))),
     };
   });
+
+  /*
+   * Derive every affiliate figure from the real bookings, through the real
+   * commission engine.
+   *
+   * Generating these independently is how a partner portal and an operator's
+   * Affiliate Hub end up disagreeing about what is owed — and the partner is
+   * always the one who notices. Computing them here means the two screens read
+   * the same arithmetic by construction rather than by discipline.
+   */
+  const ALL_TIME = { from: '2000-01-01', to: '2100-01-01' };
+  for (const affiliate of affiliates) {
+    const referred = input.bookings.filter((booking) => booking.affiliateId === affiliate.id);
+    const statement = buildStatement(affiliate, referred, ALL_TIME);
+
+    // Some of what has accrued has already been settled; the rest is owed.
+    const paid = Math.round(statement.accrued * rng.float(0.4, 0.9));
+
+    affiliate.stats = {
+      clicks: affiliate.stats.clicks,
+      bookings: statement.bookingCount,
+      revenue: statement.grossRevenue,
+      commissionEarned: statement.accrued + statement.pending,
+      commissionPaid: paid,
+      commissionOwed: statement.accrued - paid,
+      conversionRate: statement.conversionRate,
+    };
+  }
 
   /* ------------------------- memberships ----------------------- */
 

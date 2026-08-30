@@ -331,7 +331,23 @@ export function WaiverSigner({ data }: { data: WaiverSignerData }) {
  * hundred bytes instead of tens of kilobytes, and it renders anywhere without
  * an image host.
  */
-function SignaturePad({ onChange }: { onChange: (svg: string | null) => void }) {
+/**
+ * A signature pad.
+ *
+ * Exported because the kiosk signs the same waivers at the counter, and a
+ * second implementation would drift — the stored record has to be the same
+ * shape whether somebody signed at home or on a tablet by the door.
+ *
+ * `resetKey` clears the canvas when the caller moves to a different signer;
+ * without it the previous guest's strokes stay on screen for the next one.
+ */
+export function SignaturePad({
+  onChange,
+  resetKey,
+}: {
+  onChange: (svg: string | null) => void;
+  resetKey?: string | number;
+}) {
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const strokesRef = React.useRef<{ x: number; y: number }[][]>([]);
   const drawingRef = React.useRef(false);
@@ -368,6 +384,17 @@ function SignaturePad({ onChange }: { onChange: (svg: string | null) => void }) 
   React.useEffect(() => {
     redraw();
   }, [redraw]);
+
+  // Wipe the pad when the caller says this is a different signer.
+  React.useEffect(() => {
+    strokesRef.current = [];
+    setHasInk(false);
+    redraw();
+    onChange(null);
+    // `onChange` is intentionally omitted: callers pass an inline setter, and
+    // depending on it would clear the pad on every parent render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetKey, redraw]);
 
   const pointFrom = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();

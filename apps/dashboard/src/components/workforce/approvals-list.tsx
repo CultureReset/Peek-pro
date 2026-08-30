@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { formatRelative } from '@peek/core';
 import {
@@ -14,6 +15,7 @@ import {
   cn,
 } from '@peek/ui';
 import { money, count, humanize } from '@/lib/format';
+import { decideAgentTaskAction } from '@/lib/actions';
 
 export interface ApprovalRow {
   id: string;
@@ -39,10 +41,12 @@ type FilterKey = 'pending' | 'money' | 'decided' | 'all';
  * decision about a diff rather than an act of faith in a summary.
  */
 export function ApprovalsList({ rows, agents }: { rows: ApprovalRow[]; agents: { id: string; name: string }[] }) {
+  const router = useRouter();
   const toast = useToast();
   const [filter, setFilter] = React.useState<FilterKey>('pending');
   const [agentFilter, setAgentFilter] = React.useState<string>('all');
   const [decided, setDecided] = React.useState<Record<string, 'approved' | 'rejected'>>({});
+  const [pending, setPending] = React.useState<Set<string>>(new Set());
   const [expanded, setExpanded] = React.useState<string | null>(null);
 
   const now = React.useMemo(() => new Date().toISOString(), []);
@@ -64,24 +68,64 @@ export function ApprovalsList({ rows, agents }: { rows: ApprovalRow[]; agents: {
     .filter((r) => statusOf(r) === 'proposed')
     .reduce((sum, r) => sum + r.monetaryImpact, 0);
 
-  const decide = (row: ApprovalRow, decision: 'approved' | 'rejected') => {
+  /**
+   * Approving runs the action for real, and the action re-validates against
+   * current state — a proposal made this morning to fill a shift that has since
+   * been covered fails here rather than quietly overwriting somebody's work.
+   * So the optimistic tick is rolled back when that happens.
+   */
+  const decide = async (row: ApprovalRow, decision: 'approved' | 'rejected') => {
+    setPending((current) => new Set(current).add(row.id));
     setDecided((current) => ({ ...current, [row.id]: decision }));
+
+    const result = await decideAgentTaskAction(row.id, decision);
+
+    setPending((current) => {
+      const next = new Set(current);
+      next.delete(row.id);
+      return next;
+    });
+
+    if (!result.ok) {
+      setDecided((current) => {
+        const { [row.id]: _rolledBack, ...rest } = current;
+        return rest;
+      });
+      toast.push({ title: 'Could not apply', description: result.error, tone: 'critical' });
+      return;
+    }
+
     toast.push({
       title: decision === 'approved' ? 'Approved and executed' : 'Rejected',
-      description: decision === 'approved' ? row.title : undefined,
+      description: decision === 'approved' ? (result.data?.result ?? row.title) : undefined,
       tone: decision === 'approved' ? 'positive' : 'neutral',
     });
+    router.refresh();
   };
 
-  const approveAll = () => {
-    const next = { ...decided };
-    for (const row of visible) next[row.id] = 'approved';
-    setDecided(next);
+  const approveAll = async () => {
+    const targets = visible.filter((row) => statusOf(row) === 'proposed');
+    // Sequential rather than parallel: several of these compete for the same
+    // seats and shifts, and firing them at once would let two proposals both
+    // pass a capacity check that only one can satisfy.
+    let applied = 0;
+    let failed = 0;
+    for (const row of targets) {
+      const result = await decideAgentTaskAction(row.id, 'approved');
+      if (result.ok) {
+        applied += 1;
+        setDecided((current) => ({ ...current, [row.id]: 'approved' }));
+      } else {
+        failed += 1;
+      }
+    }
+
     toast.push({
-      title: `${visible.length} actions approved`,
-      description: 'Agents will execute them immediately.',
-      tone: 'positive',
+      title: `${applied} of ${targets.length} applied`,
+      description: failed > 0 ? `${failed} could not be applied — the world moved on since they were proposed.` : undefined,
+      tone: failed > 0 ? 'neutral' : 'positive',
     });
+    router.refresh();
   };
 
   return (
@@ -161,11 +205,21 @@ export function ApprovalsList({ rows, agents }: { rows: ApprovalRow[]; agents: {
 
                   {!settled && (
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <Button size="sm" variant="primary" onClick={() => decide(row, 'approved')}>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={pending.has(row.id)}
+                        onClick={() => decide(row, 'approved')}
+                      >
                         <Check className="h-3.5 w-3.5" />
                         Approve
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => decide(row, 'rejected')}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={pending.has(row.id)}
+                        onClick={() => decide(row, 'rejected')}
+                      >
                         <X className="h-3.5 w-3.5" />
                       </Button>
                     </div>

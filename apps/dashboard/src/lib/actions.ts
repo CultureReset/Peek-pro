@@ -4,6 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { hasPermission } from '@peek/core';
 import {
   archiveProduct,
+  decideAgentTask,
+  executeApprovedTask,
+  runAgent,
   createAvailabilityBlock,
   createProduct,
   deactivateRatePlan,
@@ -323,4 +326,119 @@ export async function savePricingScheduleAction(draft: {
   return result.ok
     ? { ok: true, data: { id: result.data!.id } }
     : { ok: false, error: result.error, fieldErrors: result.fieldErrors };
+}
+
+/* ------------------------------------------------------------------ *
+ * Digital workforce
+ * ------------------------------------------------------------------ */
+
+/**
+ * Run an agent now.
+ *
+ * The whole run happens inside this request — observe, plan, check guard rails,
+ * execute or file. That is honest for a single-process replica; a real
+ * deployment would enqueue it and stream the trace back, but the loop itself
+ * would be the same function.
+ */
+export async function runAgentAction(
+  agentId: string,
+): Promise<MutationResult<{ runId: string; executed: number; awaitingApproval: number; blocked: number; summary: string }>> {
+  const actor = await actorContext('workforce:run');
+  if (!actor.ok) return actor.result;
+
+  const repo = getRepository();
+  const agent = repo.index.agentById.get(agentId);
+  if (!agent) return { ok: false, error: 'That agent no longer exists.' };
+
+  // The agent is the actor in the audit trail, not the person who pressed run —
+  // that distinction is the point of an audit trail that includes agents.
+  const result = runAgent(
+    repo,
+    agentId,
+    { ...actor.ctx, actorId: agent.id, actorName: agent.name, actorType: 'agent' },
+    { triggeredBy: 'manual', triggerDetail: `Run on demand by ${actor.ctx.actorName}` },
+  );
+
+  if (!result.ok) return { ok: false, error: result.error };
+  revalidateAll();
+
+  return {
+    ok: true,
+    data: {
+      runId: result.data!.run.id,
+      executed: result.data!.executed,
+      awaitingApproval: result.data!.awaitingApproval,
+      blocked: result.data!.blocked,
+      summary: result.data!.run.summary ?? '',
+    },
+  };
+}
+
+/**
+ * Decide one proposal.
+ *
+ * Approving executes it immediately, because an approval that leaves the action
+ * sitting in a queue is indistinguishable from doing nothing. Execution
+ * re-validates against current state, so a stale proposal fails loudly rather
+ * than applying to a world that has moved on.
+ */
+export async function decideAgentTaskAction(
+  taskId: string,
+  decision: 'approved' | 'rejected',
+): Promise<MutationResult<{ status: string; result?: string }>> {
+  const actor = await actorContext('workforce:approve');
+  if (!actor.ok) return actor.result;
+
+  const repo = getRepository();
+  const decided = decideAgentTask(repo, taskId, decision, actor.ctx);
+  if (!decided.ok) return { ok: false, error: decided.error };
+
+  if (decision === 'rejected') {
+    revalidateAll();
+    return { ok: true, data: { status: 'rejected' } };
+  }
+
+  const executed = executeApprovedTask(repo, taskId, actor.ctx);
+  revalidateAll();
+
+  return executed.ok
+    ? { ok: true, data: { status: 'executed', result: executed.data!.result } }
+    : { ok: false, error: executed.error };
+}
+
+/** Pause, resume, or change how much an agent may do unsupervised. */
+export async function updateAgentAction(
+  agentId: string,
+  patch: { status?: 'active' | 'paused'; autonomy?: 'suggest' | 'approve' | 'auto' },
+): Promise<MutationResult<{ id: string }>> {
+  const actor = await actorContext('workforce:edit');
+  if (!actor.ok) return actor.result;
+
+  const repo = getRepository();
+  const agent = repo.index.agentById.get(agentId);
+  if (!agent) return { ok: false, error: 'That agent no longer exists.' };
+
+  const before = { status: agent.status, autonomy: agent.autonomy };
+  if (patch.status) agent.status = patch.status;
+  if (patch.autonomy) agent.autonomy = patch.autonomy;
+  agent.updatedAt = actor.ctx.now!;
+
+  repo.data.auditEvents.unshift({
+    id: `aud_${Date.now().toString(36)}`,
+    orgId: repo.orgId,
+    at: actor.ctx.now!,
+    actorId: actor.ctx.actorId ?? 'system',
+    actorName: actor.ctx.actorName,
+    actorType: 'user',
+    action: 'agent.updated',
+    entityType: 'agent',
+    entityId: agent.id,
+    summary:
+      patch.autonomy && patch.autonomy !== before.autonomy
+        ? `Changed ${agent.name}'s autonomy from ${before.autonomy} to ${patch.autonomy}`
+        : `${agent.status === 'paused' ? 'Paused' : 'Resumed'} ${agent.name}`,
+  });
+
+  revalidateAll();
+  return { ok: true, data: { id: agent.id } };
 }

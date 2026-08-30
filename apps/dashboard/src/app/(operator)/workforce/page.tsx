@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { Clock, ShieldCheck, Sparkles, Wrench } from 'lucide-react';
-import { formatRelative } from '@peek/core';
+import { formatRelative, hasPermission } from '@peek/core';
 import { getRepository } from '@peek/data';
+import { AgentControls } from '@/components/workforce/agent-controls';
+import { getSession } from '@/lib/session';
 import {
   Alert,
   Badge,
@@ -34,9 +36,12 @@ const AUTONOMY_TONES = { suggest: 'neutral', approve: 'caution', auto: 'positive
  * product: an agent you cannot constrain is not something a small business will
  * ever let near their bookings.
  */
-export default function WorkforcePage() {
+export default async function WorkforcePage() {
   const repo = getRepository();
   const now = new Date().toISOString();
+  const session = await getSession();
+  const canRun = hasPermission(session.permissions, 'workforce:run');
+  const canEdit = hasPermission(session.permissions, 'workforce:edit');
 
   const agents = repo.data.agents;
   const active = agents.filter((a) => a.status === 'active');
@@ -86,7 +91,7 @@ export default function WorkforcePage() {
             </Link>
           }
         >
-          Nothing is executed until you approve it.
+          Approving one runs it immediately, re-checked against current state.
         </Alert>
       )}
 
@@ -116,6 +121,17 @@ export default function WorkforcePage() {
                 }
               />
               <CardBody className="space-y-3.5">
+                {(canRun || canEdit) && (
+                  <AgentControls
+                    agentId={agent.id}
+                    agentName={agent.name}
+                    status={agent.status}
+                    autonomy={agent.autonomy}
+                    canRun={canRun}
+                    canEdit={canEdit}
+                  />
+                )}
+
                 <div className="flex items-start gap-2.5 rounded-lg bg-surface-sunken p-2.5">
                   <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" />
                   <div className="min-w-0">

@@ -1416,18 +1416,17 @@ export function decideAgentTask(
   if (!task) return fail('Task not found.');
   if (task.status !== 'proposed') return fail('This task has already been decided.');
 
-  task.status = decision === 'approved' ? 'executed' : 'rejected';
+  // Approval records the *decision*, not the outcome. Carrying the action out
+  // is `executeApprovedTask` in the agent executor, which re-validates against
+  // the world as it is now — the proposal may be hours old, and the shift it
+  // wanted to fill may already be covered.
+  task.status = decision === 'approved' ? 'approved' : 'rejected';
   task.decidedByUserId = ctx.actorId;
   task.decidedAt = now;
-  if (decision === 'approved') {
-    task.executedAt = now;
-    task.result = 'Applied successfully.';
-  }
 
   const agent = repo.index.agentById.get(task.agentId);
   if (agent) {
     agent.stats.tasksAwaitingApproval = Math.max(0, agent.stats.tasksAwaitingApproval - 1);
-    if (decision === 'approved') agent.stats.tasksCompleted += 1;
   }
 
   audit(repo, ctx, {

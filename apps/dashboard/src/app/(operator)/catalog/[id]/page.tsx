@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import {
+  hasPermission,
   describeRatePlanPrice,
   formatDate,
   formatDuration,
@@ -21,6 +22,9 @@ import {
   SplitLayout,
 } from '@peek/ui';
 import { money, count, humanize, percent } from '@/lib/format';
+import { getSession } from '@/lib/session';
+import { ProductEditorButton } from '@/components/editors/product-editor';
+import { RatePlanEditorButton } from '@/components/editors/rate-plan-editor';
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -44,6 +48,18 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
   const repo = getRepository();
   const product = repo.index.productById.get(id);
   if (!product) notFound();
+
+  const session = await getSession();
+  const canEdit = hasPermission(session.permissions, 'catalog:edit');
+
+  // The editors need the same option lists the product references by id.
+  const editorOptions = {
+    categories: repo.data.categories.map((c) => ({ value: c.id, label: c.name })),
+    locations: repo.data.locations.map((l) => ({ value: l.id, label: l.name })),
+    policies: repo.data.policies.map((p) => ({ value: p.id, label: p.name })),
+    waivers: repo.data.waiverTemplates.map((w) => ({ value: w.id, label: w.name })),
+    fees: repo.data.fees.filter((f) => f.active).map((f) => ({ value: f.id, label: f.name })),
+  };
 
   const plans = repo.data.ratePlans.filter((p) => p.productId === product.id);
   const addOns = repo.data.addOns.filter((a) => product.addOnIds.includes(a.id));
@@ -87,6 +103,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           </span>
         }
         description={product.headline}
+        actions={canEdit ? <ProductEditorButton product={product} options={editorOptions} label="Edit product" /> : undefined}
       />
 
       <SplitLayout
@@ -159,7 +176,19 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
             )}
 
             <Card flush>
-              <CardHeader title="Rate plans" description={`${count(plans.length)} sellable price lines`} />
+              <CardHeader
+                title="Rate plans"
+                description={`${count(plans.length)} sellable price lines`}
+                action={
+                  canEdit ? (
+                    <RatePlanEditorButton
+                      productId={product.id}
+                      productName={product.name}
+                      bookingModel={product.bookingModel}
+                    />
+                  ) : undefined
+                }
+              />
               <ul className="divide-y divide-line">
                 {plans.map((plan) => (
                   <li key={plan.id} className="px-4 py-3 sm:px-5">
@@ -179,7 +208,17 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
                         </div>
                         <p className="mt-0.5 text-xs text-ink-muted">{describeRatePlanPrice(plan)}</p>
                       </div>
-                      <p className="tnum shrink-0 text-sm font-semibold text-ink">{money(plan.basePrice)}</p>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <p className="tnum text-sm font-semibold text-ink">{money(plan.basePrice)}</p>
+                        {canEdit && (
+                          <RatePlanEditorButton
+                            productId={product.id}
+                            productName={product.name}
+                            bookingModel={product.bookingModel}
+                            existing={plan}
+                          />
+                        )}
+                      </div>
                     </div>
 
                     {plan.durationPricing && (

@@ -1,3 +1,4 @@
+import { hasPermission } from '@peek/core';
 import { getRepository } from '@peek/data';
 import {
   Alert,
@@ -8,6 +9,8 @@ import {
   PageHeader,
 } from '@peek/ui';
 import { ModuleChrome } from '@/components/common/module-chrome';
+import { PolicyEditorButton } from '@/components/editors/policy-editor';
+import { getSession } from '@/lib/session';
 import { money, count } from '@/lib/format';
 
 export const metadata = { title: 'Policies' };
@@ -19,14 +22,17 @@ export const metadata = { title: 'Policies' };
  * wins. Rendering them as a timeline makes that ordering obvious, which matters
  * because getting it backwards silently refunds everyone in full.
  */
-export default function PoliciesPage() {
+export default async function PoliciesPage() {
   const repo = getRepository();
+  const session = await getSession();
+  const canEdit = hasPermission(session.permissions, 'settings:edit');
 
   return (
     <>
       <PageHeader
         title="Policies"
         description="What a guest gets back when plans change, and what it costs them to move."
+        actions={canEdit ? <PolicyEditorButton /> : undefined}
       />
       <ModuleChrome moduleKey="settings" />
 
@@ -46,7 +52,12 @@ export default function PoliciesPage() {
               <CardHeader
                 title={policy.name}
                 description={policy.description}
-                action={policy.isDefault ? <Badge tone="brand">Default</Badge> : undefined}
+                action={
+                  <div className="flex items-center gap-2">
+                    {policy.isDefault && <Badge tone="brand">Default</Badge>}
+                    {canEdit && <PolicyEditorButton existing={policy} />}
+                  </div>
+                }
               />
               <CardBody className="space-y-4">
                 <div>

@@ -1,3 +1,4 @@
+import { hasPermission } from '@peek/core';
 import { getRepository } from '@peek/data';
 import {
   Alert,
@@ -7,6 +8,8 @@ import {
   PageHeader,
 } from '@peek/ui';
 import { ModuleChrome } from '@/components/common/module-chrome';
+import { FeeEditorButton, TaxEditorButton } from '@/components/editors/tax-fee-editor';
+import { getSession } from '@/lib/session';
 import { money, count, humanize } from '@/lib/format';
 
 export const metadata = { title: 'Taxes & fees' };
@@ -18,8 +21,13 @@ export const metadata = { title: 'Taxes & fees' };
  * fee applied before versus after a discount produces different money — and
  * that difference is the single most common source of "the total looks wrong".
  */
-export default function TaxesFeesPage() {
+export default async function TaxesFeesPage() {
   const repo = getRepository();
+  const session = await getSession();
+  const canEdit = hasPermission(session.permissions, 'settings:edit');
+
+  const locationOptions = repo.data.locations.map((l) => ({ value: l.id, label: l.name }));
+  const productOptions = repo.data.products.map((p) => ({ value: p.id, label: p.name }));
 
   const describeFee = (calculation: string, value: number) => {
     switch (calculation) {
@@ -47,7 +55,11 @@ export default function TaxesFeesPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card flush>
-          <CardHeader title="Tax rates" description={`${count(repo.data.taxRates.length)} configured`} />
+          <CardHeader
+            title="Tax rates"
+            description={`${count(repo.data.taxRates.length)} configured`}
+            action={canEdit ? <TaxEditorButton locations={locationOptions} /> : undefined}
+          />
           <ul className="divide-y divide-line">
             {repo.data.taxRates.map((rate) => {
               const locations =
@@ -86,7 +98,11 @@ export default function TaxesFeesPage() {
         </Card>
 
         <Card flush>
-          <CardHeader title="Fees" description={`${count(repo.data.fees.length)} configured`} />
+          <CardHeader
+            title="Fees"
+            description={`${count(repo.data.fees.length)} configured`}
+            action={canEdit ? <FeeEditorButton products={productOptions} /> : undefined}
+          />
           <ul className="divide-y divide-line">
             {repo.data.fees.map((fee) => {
               const products =

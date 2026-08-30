@@ -6,9 +6,12 @@ import {
   formatDate,
   formatDateShort,
   formatTime,
+  hasPermission,
   WEEKDAY_LABELS,
 } from '@peek/core';
 import { getRepository } from '@peek/data';
+import { AvailabilityRuleEditorButton } from '@/components/editors/availability-editor';
+import { getSession } from '@/lib/session';
 import {
   Badge,
   Card,
@@ -33,8 +36,18 @@ export const metadata = { title: 'Availability' };
  * is booked against them — so this page edits the generator rather than the
  * generated rows, which is what keeps a season of daily departures cheap.
  */
-export default function AvailabilityPage() {
+export default async function AvailabilityPage() {
   const repo = getRepository();
+  const session = await getSession();
+  const canEdit = hasPermission(session.permissions, 'availability:edit');
+
+  const editorProducts = repo.data.products.map((p) => ({
+    id: p.id,
+    name: p.name,
+    bookingModel: p.bookingModel,
+    defaultCapacity: p.defaultCapacity,
+  }));
+  const editorLocations = repo.data.locations.map((l) => ({ value: l.id, label: l.name }));
   const now = new Date().toISOString();
   const today = dateKey(now);
   const horizon = dateKey(addDays(now, 41));
@@ -80,6 +93,11 @@ export default function AvailabilityPage() {
       <PageHeader
         title="Availability"
         description="The recurring rules that generate every bookable slot, plus the blocks that take capacity away."
+        actions={
+          canEdit ? (
+            <AvailabilityRuleEditorButton products={editorProducts} locations={editorLocations} />
+          ) : undefined
+        }
       />
 
       <StatGrid columns={4} className="mb-4">
@@ -108,9 +126,18 @@ export default function AvailabilityPage() {
                     >
                       {product?.name ?? productId}
                     </Link>
-                    <Badge tone="neutral" size="sm" variant="outline">
-                      {product?.bookingModel.replace('_', ' ')}
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="neutral" size="sm" variant="outline">
+                        {product?.bookingModel.replace('_', ' ')}
+                      </Badge>
+                      {canEdit && (
+                        <AvailabilityRuleEditorButton
+                          products={editorProducts}
+                          locations={editorLocations}
+                          defaultProductId={productId}
+                        />
+                      )}
+                    </div>
                   </div>
                   <ul className="space-y-2">
                     {productRules.map((rule) => (
@@ -125,6 +152,13 @@ export default function AvailabilityPage() {
                               <Badge tone="neutral" size="sm" variant="outline">
                                 cap {rule.capacity}
                               </Badge>
+                            )}
+                            {canEdit && (
+                              <AvailabilityRuleEditorButton
+                                products={editorProducts}
+                                locations={editorLocations}
+                                existing={rule}
+                              />
                             )}
                           </div>
                         </div>

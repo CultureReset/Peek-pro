@@ -1,6 +1,5 @@
 import Link from 'next/link';
-import { Plus } from 'lucide-react';
-import { describeRatePlanPrice, formatDuration } from '@peek/core';
+import { describeRatePlanPrice, formatDuration, hasPermission } from '@peek/core';
 import { getRepository } from '@peek/data';
 import {
   Badge,
@@ -12,6 +11,8 @@ import {
   StatGrid,
 } from '@peek/ui';
 import { ModuleChrome } from '@/components/common/module-chrome';
+import { ProductEditorButton } from '@/components/editors/product-editor';
+import { getSession } from '@/lib/session';
 import { money, count, humanize } from '@/lib/format';
 
 export const metadata = { title: 'Products' };
@@ -32,8 +33,18 @@ const BOOKING_MODEL_LABELS: Record<string, string> = {
  * "how is this sold" is the thing that changes every downstream behaviour —
  * pricing, availability, capacity and assignment all branch on it.
  */
-export default function CatalogPage() {
+export default async function CatalogPage() {
   const repo = getRepository();
+  const session = await getSession();
+  const canEdit = hasPermission(session.permissions, 'catalog:edit');
+
+  const editorOptions = {
+    categories: repo.data.categories.map((c) => ({ value: c.id, label: c.name })),
+    locations: repo.data.locations.map((l) => ({ value: l.id, label: l.name })),
+    policies: repo.data.policies.map((p) => ({ value: p.id, label: p.name })),
+    waivers: repo.data.waiverTemplates.map((w) => ({ value: w.id, label: w.name })),
+    fees: repo.data.fees.filter((f) => f.active).map((f) => ({ value: f.id, label: f.name })),
+  };
 
   const products = [...repo.data.products].sort((a, b) => a.sortOrder - b.sortOrder);
   const active = products.filter((p) => p.status === 'active');
@@ -63,10 +74,9 @@ export default function CatalogPage() {
         title="Products"
         description="Everything you sell — rentals, guided departures, lessons and passes."
         actions={
-          <button className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-700">
-            <Plus className="h-4 w-4" />
-            New product
-          </button>
+          canEdit ? (
+            <ProductEditorButton options={editorOptions} variant="primary" label="New product" />
+          ) : undefined
         }
       />
       <ModuleChrome moduleKey="catalog" />

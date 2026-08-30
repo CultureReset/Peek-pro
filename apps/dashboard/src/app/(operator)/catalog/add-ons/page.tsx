@@ -1,6 +1,9 @@
+import { hasPermission } from '@peek/core';
 import { getRepository } from '@peek/data';
 import { Badge, Card, CardHeader, PageHeader, StatCard, StatGrid } from '@peek/ui';
 import { ModuleChrome } from '@/components/common/module-chrome';
+import { AddOnEditorButton } from '@/components/editors/add-on-editor';
+import { getSession } from '@/lib/session';
 import { money, count, humanize } from '@/lib/format';
 
 export const metadata = { title: 'Add-ons' };
@@ -11,8 +14,20 @@ export const metadata = { title: 'Add-ons' };
  * Attach rate is the number worth watching: an add-on offered on every product
  * but bought by nobody is either priced wrong or described badly.
  */
-export default function AddOnsPage() {
+export default async function AddOnsPage() {
   const repo = getRepository();
+  const session = await getSession();
+  const canEdit = hasPermission(session.permissions, 'catalog:edit');
+
+  const productOptions = repo.data.products.map((p) => ({ value: p.id, label: p.name }));
+  const resourceTypeOptions = repo.data.resourceTypes.map((t) => ({ value: t.id, label: t.name }));
+  // `product.addOnIds` holds the attachment, so the reverse lookup is built once.
+  const attachedByAddOn = new Map<string, string[]>();
+  for (const product of repo.data.products) {
+    for (const addOnId of product.addOnIds) {
+      attachedByAddOn.set(addOnId, [...(attachedByAddOn.get(addOnId) ?? []), product.id]);
+    }
+  }
 
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const recent = repo.data.bookings.filter((b) => b.createdAt >= since && b.status !== 'cancelled');
@@ -38,6 +53,11 @@ export default function AddOnsPage() {
       <PageHeader
         title="Add-ons"
         description="Extras sold alongside the main product, at checkout or after booking."
+        actions={
+          canEdit ? (
+            <AddOnEditorButton products={productOptions} resourceTypes={resourceTypeOptions} />
+          ) : undefined
+        }
       />
       <ModuleChrome moduleKey="catalog" />
 

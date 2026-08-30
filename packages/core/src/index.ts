@@ -8,6 +8,7 @@
 
 export * from './primitives';
 export * from './money';
+export * from './text';
 
 export * from './domain/org';
 export * from './domain/catalog';

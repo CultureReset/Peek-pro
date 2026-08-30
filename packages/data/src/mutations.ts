@@ -63,11 +63,11 @@ export interface MutationResult<T> {
   fieldErrors?: Record<string, string>;
 }
 
-function fail<T>(error: string, fieldErrors?: Record<string, string>): MutationResult<T> {
+export function fail<T>(error: string, fieldErrors?: Record<string, string>): MutationResult<T> {
   return { ok: false, error, fieldErrors };
 }
 
-function ok<T>(data: T): MutationResult<T> {
+export function ok<T>(data: T): MutationResult<T> {
   return { ok: true, data };
 }
 
@@ -76,12 +76,12 @@ function ok<T>(data: T): MutationResult<T> {
  * ------------------------------------------------------------------ */
 
 let sequence = 0;
-function nextId(prefix: string): string {
+export function nextId(prefix: string): string {
   sequence += 1;
   return `${prefix}_${Date.now().toString(36)}${sequence.toString(36).padStart(3, '0')}`;
 }
 
-function audit(
+export function audit(
   repo: Repository,
   ctx: MutationContext,
   event: {

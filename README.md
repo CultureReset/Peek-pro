@@ -1,71 +1,56 @@
-# Peek-style Operator Platform
+# Peek-pro
 
-A from-scratch, modular replica of the platform a **rental, tour or activity
-business** runs on — all four surfaces of it:
+**What it is.** A from-scratch, modular replica of the Peek Pro operator platform for rental, tour and activity businesses (workspace name `peek-replica`, version 9.0.0): an operator dashboard, a guest storefront, a partner portal, a kiosk mode and a marketing site, all in one Next.js 15 app over a shared TypeScript core. **What it does.** Runs a complete demo tenant ("Bayside Board & Bike", about 1,400 generated bookings over 225 days) entirely in memory, so a booking made in the storefront appears at once on the operator's manifest, calendar and gear assignments. **Status: finished demo / reference prototype.** 245 unit tests pass; there is no database, auth provider or real payment connection.
 
-- the **operator dashboard** — bookings, gear, staff, money, guests,
-  distribution and AI agents
-- the **guest storefront** — booking flow, customer portal, waiver signing and
-  gift cards
-- the **partner portal** — what a hotel or concierge desk sees: their bookings,
-  their commission, their links
-- **kiosk mode** — unattended self-serve check-in on a counter terminal
-- and a **marketing site** describing the platform itself
+## Where it fits
 
-They share one process and one repository, so a booking taken in the storefront
-appears on the operator's manifest immediately, with the seats decremented and
-the physical gear reserved. No sync, no queue, no eventual consistency.
+Standalone. The repo does not mention Ghost, NODE, GCR or CyberCheck. It is a study of what an activity-booking back office looks like (the README says it was built from public product descriptions, not from vendor source). Its engines (pricing, availability, capacity, booking lifecycle) are the parts that could be compared with the availability model in A NEXT GENT, but nothing here links them. It is the same kind of artefact as the `Fareharbor` repo, for a different vendor.
 
-It ships with a complete, internally consistent demo tenant: *Bayside Board &
-Bike*, a three-location coastal rental company with ~1,400 bookings across a
-225-day window, 333 tracked physical units, 220 guests and live pricing
-recommendations. Every number on every screen is computed by the same engines
-the API uses — nothing is hand-written into a fixture.
+## How it works
 
----
+1. `packages/data/src/seed/*` builds a deterministic dataset at boot from a seeded PRNG (`rng.ts`, `dataset.ts`). `store.ts` keeps it as a process-wide singleton `Repository` (`repository.ts`).
+2. Pages in `apps/dashboard/src/app` are server components that read the repository; client components handle interaction (booking flow, POS, kiosk, workflow canvas).
+3. Money and capacity decisions come only from pure functions in `packages/core/src/engines` (pricing, availability, totals, booking lifecycle, assignment, dynamic pricing, commission, analytics, workflow engine, agent runtime), so the same code prices a basket in the browser and re-checks it on the server.
+4. All changes go through `packages/data/src/mutations.ts` (`createBooking`, `cancelBooking`, `rescheduleBooking`, `checkInBooking`, `signWaiver`, `purchaseGiftCard`, `runAgent`, `runWorkflow`, and so on). Each returns a `MutationResult` with field-level errors; capacity is re-checked server-side (409 if gone).
+5. Navigation, route guards, the command palette and mobile tabs all read one module registry (`packages/core/src/modules/registry.ts`). Four gates decide visibility: plan tier, feature flag, vertical, role permission.
+6. There is no real sign-in: `apps/dashboard/src/lib/session.ts` reads the active user from the cookie `peek_active_user` (default: the owner) and the Settings user switcher changes it.
 
-## Quick start
+## What's inside
+
+| Path | Contents |
+|---|---|
+| `packages/core/` | domain types (`domain/*`: booking, catalog, comms, customer, marketing, payments, resources, staff, waivers, workforce, org, connectivity), `engines/*`, `modules/registry.ts`, money and text helpers; 8 test files |
+| `packages/data/` | `schema.sql` (75 `create table` statements; the earlier README says it has row-level security and a double-booking exclusion constraint, and it is not applied anywhere in the code), `seed/*` generators, `repository.ts`, `mutations.ts`, `config-mutations.ts`, `gift-cards.ts`, `agent-executor.ts`, `workflow-executor.ts`, `apps-catalog.ts` |
+| `packages/ui/` | design system: primitives, data table, forms, overlays, layout, SVG charts |
+| `apps/dashboard/` | the Next.js app. Route groups: `(operator)` (about 70 pages: bookings, calendar, manifest, POS, resources, staff, catalog, availability, pricing, customers, waivers, payments, marketing, waitlists, affiliates, memberships, communications, channels, apps and workflows, workforce, developers, reports, settings), `(guest)` (book, booked, portal, sign, gift-cards), `(partner)`, `(kiosk)`, `(marketing)` (`/platform`, `/platform/pricing`, `/9`); `api/` with 16 route handlers; `components/` by feature; `lib/` (session, actions, api, format) |
+| `docs/` | `ARCHITECTURE.md`, `DATA-MODEL.md`, `MODULES.md`, `FLOWS.md` (about 1,600 lines) |
+| Root | `package.json` (npm workspaces `packages/*`, `apps/*`), `tsconfig.base.json`, `package-lock.json` |
+
+## Run / deploy
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
+npm run dev          # http://localhost:3000 (next dev -p 3000)
+npm test             # tsx --test packages/core/test/*.test.ts
+npm run typecheck
+npm run build        # next build (the earlier README says 76 routes)
 ```
+Node 20 or newer. No env vars are read by the code (a search of `apps/` and `packages/` found no `process.env`), no Docker, no CI. I ran `npm ci` and `npm test`: 245 of 245 tests pass. I did not run `build` or `typecheck`.
 
-```bash
-npm test           # 245 unit tests over the engines, the write path and the registry
-npm run build      # production build (76 routes)
-npm run typecheck  # all four packages
-```
+## Last month
 
-No database, no API keys, no external services. The dataset is generated
-deterministically at boot from a seeded PRNG, so every run produces the same
-tenant.
+No commits since 2026-11-07. All 9 commits on the default branch are dated 2026-08-30 (platform build in one day: modular operator platform, guest storefront and write path, editable configuration, digital workforce that executes, workflow builder, partner portal and commission engine, kiosk mode, gift cards, marketing site and v9 release page). One further branch commit, a README, is dated 2026-09-30.
+
+## Gaps and risks
+
+- In-memory only: every restart regenerates the demo data; `schema.sql` and the `Repository` swap to Postgres are described but not implemented.
+- No authentication (cookie-selected user), so the operator pages and `/api` are open to anyone who can reach the server.
+- Payments and OTA channel sync are modelled through interfaces only; nothing is charged or pushed anywhere.
+- No committed secrets found.
 
 ---
 
-## What is in here
-
-```
-packages/core     Domain layer — types, engines, module registry. No React, no I/O.
-packages/data     Postgres schema, deterministic seed generator, repository layer.
-packages/ui       Design system — primitives, data table, overlays, SVG charts.
-apps/dashboard    Next.js 15: four surfaces — operator, guest, partner, kiosk.
-docs/             Architecture, data model, module map, end-to-end flows.
-```
-
-The dependency direction is strictly one way:
-
-```
-apps/dashboard  →  @peek/ui  →  @peek/core
-       │                            ↑
-       └────────  @peek/data  ──────┘
-```
-
-`@peek/core` knows nothing about React, the database or the network, which is
-what lets the *same* pricing and availability code run in the server component,
-in the browser at the point of sale, and in the test suite.
-
----
+# Reference: what the app contains
 
 ## The guest storefront
 
@@ -260,26 +245,19 @@ units. The full surface is documented in-app at `/developers/reference`.
 
 ---
 
+---
+
 ## Swapping the in-memory store for Postgres
 
-`packages/data/src/schema.sql` is the real thing: ~60 tables, row-level security
-on every one, a GiST exclusion constraint that makes double-booking a physical
-unit impossible at the database level, and reporting views.
+`packages/data/src/schema.sql` holds the SQL schema. Everything above the data layer talks to the `Repository` class, so porting means implementing the same methods against SQL. This was not done.
 
-Everything above the data layer talks to the `Repository` class, never to the
-arrays behind it. Porting means implementing the same methods against SQL —
-no calling code moves.
-
----
 
 ## Documentation
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, dependency rules, rendering strategy
-- [`docs/DATA-MODEL.md`](docs/DATA-MODEL.md) — every table, why it exists, how they relate
-- [`docs/MODULES.md`](docs/MODULES.md) — what each module does and which routes it owns
-- [`docs/FLOWS.md`](docs/FLOWS.md) — end-to-end flows: booking, check-in, cancellation, sync, agents
-
----
+- `docs/ARCHITECTURE.md`: layers, dependency rules, rendering strategy
+- `docs/DATA-MODEL.md`: every table and how they relate
+- `docs/MODULES.md`: what each module does and which routes it owns
+- `docs/FLOWS.md`: end-to-end flows (booking, check-in, cancellation, sync, agents)
 
 ## Scope
 
